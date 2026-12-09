@@ -14,6 +14,7 @@ const (
 	MomentoAntesAlmoco = "antes_almoco"
 	MomentoAntesJantar = "antes_jantar"
 	MomentoNoite22h    = "22h"
+	MomentoNoite23h    = "23h"
 )
 
 var momentosInsulina = map[string]bool{
@@ -21,6 +22,7 @@ var momentosInsulina = map[string]bool{
 	MomentoAntesAlmoco: true,
 	MomentoAntesJantar: true,
 	MomentoNoite22h:    true,
+	MomentoNoite23h:    true,
 }
 
 // Momentos em que a insulina rápida é calculada pela glicemia (dextro).
@@ -39,16 +41,27 @@ type DoseFixa struct {
 	Units  float64 `bson:"units" json:"units"`
 }
 
-// FaixaDose: se a glicemia estiver entre Min e Max (inclusive), aplicar Units.
-type FaixaDose struct {
-	Min   float64 `bson:"min" json:"min"`
-	Max   float64 `bson:"max" json:"max"`
+// DoseExtra: outra insulina aplicada junto, numa faixa (ex.: 1 UI de Fiasp).
+type DoseExtra struct {
+	Name  string  `bson:"name" json:"name"`
 	Units float64 `bson:"units" json:"units"`
 }
 
+// FaixaDose: se a glicemia estiver entre Min e Max (inclusive), aplicar Units.
+// Note é uma orientação da receita para a faixa (ex.: "comer 1 fruta").
+type FaixaDose struct {
+	Min   float64    `bson:"min" json:"min"`
+	Max   float64    `bson:"max" json:"max"`
+	Units float64    `bson:"units" json:"units"`
+	Note  string     `bson:"note,omitempty" json:"note,omitempty"`
+	Extra *DoseExtra `bson:"extra,omitempty" json:"extra,omitempty"`
+}
+
+// InsulinaBasal: doses fixas por momento e, opcionalmente, doses conforme a glicemia (Scales).
 type InsulinaBasal struct {
-	Name  string     `bson:"name" json:"name"`
-	Doses []DoseFixa `bson:"doses" json:"doses"`
+	Name   string                 `bson:"name" json:"name"`
+	Doses  []DoseFixa             `bson:"doses" json:"doses"`
+	Scales map[string][]FaixaDose `bson:"scales,omitempty" json:"scales,omitempty"`
 }
 
 type InsulinaRapida struct {
@@ -85,26 +98,46 @@ func (p *Prescricao) Validate() error {
 			return fmt.Errorf("dose basal fora do intervalo 0–100: %v", d.Units)
 		}
 	}
+	for moment, faixas := range p.Basal.Scales {
+		if !IsValidMomentoInsulina(moment) {
+			return fmt.Errorf("momento inválido na insulina basal: %q", moment)
+		}
+		if err := validaFaixas(moment, faixas); err != nil {
+			return err
+		}
+	}
 	for moment, faixas := range p.Rapida.Scales {
 		if !momentosEscala[moment] {
 			return fmt.Errorf("momento inválido na insulina rápida: %q", moment)
 		}
-		ordenadas := append([]FaixaDose(nil), faixas...)
-		sort.Slice(ordenadas, func(i, j int) bool { return ordenadas[i].Min < ordenadas[j].Min })
-		for i, f := range ordenadas {
-			if f.Min <= 0 || f.Max < f.Min {
-				return fmt.Errorf("faixa inválida em %s: %v–%v", moment, f.Min, f.Max)
-			}
-			if f.Units < 0 || f.Units > 100 {
-				return fmt.Errorf("dose fora do intervalo 0–100 em %s: %v", moment, f.Units)
-			}
-			if i > 0 && f.Min <= ordenadas[i-1].Max {
-				return fmt.Errorf("faixas sobrepostas em %s", moment)
-			}
+		if err := validaFaixas(moment, faixas); err != nil {
+			return err
 		}
 	}
 	if p.Metas.Pre < 0 || p.Metas.Pos < 0 {
 		return fmt.Errorf("metas inválidas")
+	}
+	return nil
+}
+
+// validaFaixas confere limites, doses e sobreposição das faixas de um momento.
+// O mínimo pode ser 0 (ex.: "glicemia abaixo de 100").
+func validaFaixas(moment string, faixas []FaixaDose) error {
+	ordenadas := append([]FaixaDose(nil), faixas...)
+	sort.Slice(ordenadas, func(i, j int) bool { return ordenadas[i].Min < ordenadas[j].Min })
+	for i, f := range ordenadas {
+		if f.Min < 0 || f.Max < f.Min || f.Max <= 0 {
+			return fmt.Errorf("faixa inválida em %s: %v–%v", moment, f.Min, f.Max)
+		}
+		if f.Units < 0 || f.Units > 100 {
+			return fmt.Errorf("dose fora do intervalo 0–100 em %s: %v", moment, f.Units)
+		}
+		if f.Extra != nil && (f.Extra.Units <= 0 || f.Extra.Units > 100 || f.Extra.Name == "") {
+			return fmt.Errorf("insulina extra inválida em %s", moment)
+		}
+		if i > 0 && f.Min <= ordenadas[i-1].Max {
+			return fmt.Errorf("faixas sobrepostas em %s", moment)
+		}
 	}
 	return nil
 }
