@@ -21,7 +21,9 @@ API em Go (Gin + MongoDB) usada pelo app **Glicemia da Mary**.
 | `GET` | `/api/insulina/:person/list` | Lista as aplicações |
 | `PUT` / `DELETE` | `/api/insulina/:person/:id` | Edita ou exclui uma aplicação |
 
-Momentos de insulina: `antes_cafe`, `antes_almoco`, `antes_jantar`, `22h`.
+Momentos de insulina: `antes_cafe`, `antes_almoco`, `antes_jantar`, `22h`, `23h`.
+
+A insulina basal aceita doses fixas (`doses`) e doses conforme a glicemia (`scales`, por momento). Cada faixa pode ter `note` (ex.: "Comer 1 fruta") e `extra` (outra insulina junto, ex.: `{ "name": "Fiasp", "units": 1 }`). O mínimo da faixa pode ser 0 (ex.: "abaixo de 100").
 
 Momentos aceitos em `period`: `antes_cafe`, `pos_cafe`, `antes_almoco`, `pos_almoco`, `antes_jantar`, `pos_jantar`.
 
